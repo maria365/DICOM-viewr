@@ -1,5 +1,7 @@
+import os
 import tkinter as tk
 from tkinter import filedialog, ttk, messagebox
+from collections import Counter
 import pydicom
 import numpy as np
 from PIL import Image, ImageTk
@@ -32,6 +34,9 @@ class DicomViewer:
         tk.Button(toolbar, text="Load Path", command=self.load_from_path,
                   bg="#5a5a5a", fg="white", font=("Helvetica", 10),
                   padx=8, pady=4, relief=tk.FLAT).pack(side=tk.LEFT)
+        tk.Button(toolbar, text="Check Folder Dates", command=self.check_folder,
+                  bg="#7a4a9a", fg="white", font=("Helvetica", 10),
+                  padx=8, pady=4, relief=tk.FLAT).pack(side=tk.LEFT, padx=(16, 0))
 
         # Main pane: image left, metadata right
         pane = tk.PanedWindow(self.root, orient=tk.HORIZONTAL, sashwidth=6, bg="#444")
@@ -90,7 +95,7 @@ class DicomViewer:
         self.all_rows = []
 
     def load_from_path(self):
-        path = self.path_var.get().strip()
+        path = self.path_var.get().strip().replace("\\ ", " ").replace("\n", "").replace("\r", "")
         if not path:
             return
         self._load(path)
@@ -181,6 +186,74 @@ class DicomViewer:
 
     def clear_filter(self):
         self.search_var.set("")
+
+    def check_folder(self):
+        folder = filedialog.askdirectory(title="Select folder containing DICOM files")
+        if not folder:
+            return
+        self.status.config(text="Scanning folder...")
+        self.root.update()
+
+        results = []
+        for dirpath, _, filenames in os.walk(folder):
+            for fname in filenames:
+                fpath = os.path.join(dirpath, fname)
+                try:
+                    ds = pydicom.dcmread(fpath, force=True)
+                    date = str(ds.get("AcquisitionDate", "")).strip() or "Missing"
+                except Exception:
+                    continue
+                results.append((os.path.relpath(fpath, folder), date))
+
+        if not results:
+            messagebox.showinfo("Folder Check", "No readable DICOM files found.")
+            self.status.config(text="Ready")
+            return
+
+        dates = [d for _, d in results if d != "Missing"]
+        expected = Counter(dates).most_common(1)[0][0] if dates else None
+        self._show_folder_results(results, expected)
+        self.status.config(text=f"Scanned {len(results)} files in {folder}")
+
+    def _show_folder_results(self, results, expected):
+        win = tk.Toplevel(self.root)
+        win.title("Acquisition Date Check")
+        win.geometry("720x500")
+
+        outliers = sum(1 for _, d in results if d != expected)
+        summary = f"{len(results)} files scanned   |   Expected date: {expected or 'N/A'}   |   {outliers} outlier(s)"
+        tk.Label(win, text=summary, font=("Helvetica", 11, "bold"),
+                 fg="#cc4444" if outliers else "#2a7a2a",
+                 bg="#f0f0f0", pady=8).pack(fill=tk.X)
+
+        frame = tk.Frame(win)
+        frame.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+
+        cols = ("File", "Acquisition Date", "Status")
+        tree = ttk.Treeview(frame, columns=cols, show="headings")
+        tree.heading("File", text="File")
+        tree.heading("Acquisition Date", text="Acquisition Date")
+        tree.heading("Status", text="Status")
+        tree.column("File", width=400, anchor="w")
+        tree.column("Acquisition Date", width=160, anchor="center")
+        tree.column("Status", width=100, anchor="center")
+        tree.tag_configure("ok", background="#e8f5e9")
+        tree.tag_configure("diff", background="#ffebee")
+        tree.tag_configure("missing", background="#fff8e1")
+
+        vsb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=vsb.set)
+        vsb.pack(side=tk.RIGHT, fill=tk.Y)
+        tree.pack(fill=tk.BOTH, expand=True)
+
+        for rel, date in sorted(results):
+            if date == "Missing":
+                row_tag, status = "missing", "Missing"
+            elif date == expected:
+                row_tag, status = "ok", "OK"
+            else:
+                row_tag, status = "diff", "DIFFERENT"
+            tree.insert("", tk.END, values=(rel, date, status), tags=(row_tag,))
 
 
 if __name__ == "__main__":
