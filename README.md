@@ -11,7 +11,7 @@ A local desktop app to open and inspect DICOM medical image files. Displays the 
 
 **1. Clone the repo**
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/maria365/DICOM-viewr.git
 cd dicom-viewer
 ```
 
