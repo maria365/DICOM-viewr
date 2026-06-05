@@ -24,6 +24,15 @@ class DicomViewer:
                                    bg="#2b2b2b", fg="#aaaaaa", font=("Helvetica", 10))
         self.file_label.pack(side=tk.LEFT, padx=8)
 
+        # Path entry for extensionless files the picker can't show
+        self.path_var = tk.StringVar()
+        tk.Entry(toolbar, textvariable=self.path_var, font=("Helvetica", 10),
+                 width=36, bg="#3c3c3c", fg="white", insertbackground="white"
+                 ).pack(side=tk.LEFT, padx=(20, 4))
+        tk.Button(toolbar, text="Load Path", command=self.load_from_path,
+                  bg="#5a5a5a", fg="white", font=("Helvetica", 10),
+                  padx=8, pady=4, relief=tk.FLAT).pack(side=tk.LEFT)
+
         # Main pane: image left, metadata right
         pane = tk.PanedWindow(self.root, orient=tk.HORIZONTAL, sashwidth=6, bg="#444")
         pane.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
@@ -80,20 +89,29 @@ class DicomViewer:
         # Store all rows for filtering
         self.all_rows = []
 
+    def load_from_path(self):
+        path = self.path_var.get().strip()
+        if not path:
+            return
+        self._load(path)
+
     def open_file(self):
         path = filedialog.askopenfilename(
             title="Select DICOM file",
-            filetypes=[("DICOM files", "*.dcm *.dicom *"), ("All files", "*.*")]
+            filetypes=[("DICOM files", "*.dcm *.dicom"), ("All files", "*")]
         )
         if not path:
             return
+        self._load(path)
+
+    def _load(self, path):
         try:
-            self.ds = pydicom.dcmread(path)
+            self.ds = pydicom.dcmread(path, force=True)
         except Exception as e:
             messagebox.showerror("Error", f"Could not read DICOM file:\n{e}")
             return
 
-        self.file_label.config(text=path.split("/")[-1])
+        self.file_label.config(text=path.split("/")[-1] or path)
         self.load_image()
         self.load_metadata()
         self.status.config(text=f"Loaded: {path}")
